@@ -69,7 +69,9 @@ def compare(components, remotecomponents):
     # Compare components from both dictionaries
     for component in remotecomponents:
         if component in components:
-            similar[component] = remotecomponents[component]  # Add info from remote
+            # Use an anchor only when both icon packs agree on its drawable.
+            if components[component]["drawable"] == remotecomponents[component]["drawable"]:
+                similar[component] = remotecomponents[component]
         else:
             different[component] = remotecomponents[component]  # Add info from remote
 

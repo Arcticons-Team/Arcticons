@@ -57,18 +57,18 @@ def create_appfilter_entries(xmlfile, updatable_packages,drawableBlacklist):
                     new_drawable = attrs.get("drawable", "")
                     new_activity = attrs.get("activityname", "")
 
-                    full_component_str = f"{{{newcomponent}}}"
+                    full_component = f"ComponentInfo{{{newcomponent}}}"
 
-                    if full_component_str in existing_components or full_component_str in already_added:
+                    if full_component in existing_components or full_component in already_added:
                         continue
 
                     if condition_func(drawable, new_drawable, activity, new_activity):
                         if drawable not in drawableBlacklist:
-                            new_line = f'\t<item component="ComponentInfo{full_component_str}" drawable="{drawable}"/>\n'
+                            new_line = f'\t<item component="{full_component}" drawable="{drawable}"/>\n'
                             print(f'Added:{new_line}\tOriginal drawable:{new_drawable}')
                             lines_out.append(new_line)
-                            already_added.add(full_component_str)
-                            existing_components.add(full_component_str)
+                            already_added.add(full_component)
+                            existing_components.add(full_component)
                         else:
                             print(f'Skipped Blacklist: {drawable}')
             print(f'Already added {str(len(already_added))}')
