@@ -14,7 +14,7 @@
 
 # Arcticons for Android
 
-❄️ With over **15000 icons**, Arcticons is one of the largest free & open source icon-packs available. Featuring consistent and elegant handcrafted icons, giving you a minimalistic clutter-free experience on your phone.
+❄️ With over **16000 icons**, Arcticons is one of the largest free & open source icon-packs available. Featuring consistent and elegant handcrafted icons, giving you a minimalistic clutter-free experience on your phone.
 
 🗺️ Powered by a community of icon creators all around the world!
 
