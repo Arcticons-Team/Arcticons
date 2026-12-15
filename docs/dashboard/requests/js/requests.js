@@ -227,6 +227,7 @@ function initRenameSuggestions() {
             select([...options()].indexOf(button));
             input.focus();
         });
+        // Double click does what Enter does
         button.addEventListener('dblclick', () => {
             select([...options()].indexOf(button));
             DOM.renameBtn.click();
@@ -483,10 +484,121 @@ function initEventListeners() {
     // so it still points at the same app after sorting or filtering.
     let selectionAnchor = null;
 
-    // Stop Shift+click from highlighting the text between rows
+    // Click and drag over rows to select them
+    const drag = { active: false, startIndex: -1, startInfo: null, base: null, select: true, lastIndex: -1, y: 0, frame: 0 };
+    let suppressClick = false;
+
+    const dragGeometry = () => {
+        const rect = DOM.requestsTableContainer.getBoundingClientRect();
+        const headerHeight = document.getElementById('requests-table-head')?.offsetHeight || 0;
+        return { rect, top: rect.top + headerHeight };
+    };
+
+    // The table row under the pointer. The pointer is kept inside the visible rows,
+    // so dragging above or below the table still reaches the first or last visible row.
+    const dragRow = () => {
+        const { rect, top } = dragGeometry();
+        const y = Math.min(Math.max(drag.y, top + 1), rect.bottom - 1);
+        const row = document.elementFromPoint(rect.left + rect.width / 2, y)?.closest('tr');
+        return row && DOM.tableBody.contains(row) ? row : null;
+    };
+
+    // Rows between the start row and this one, on top of what was selected before the drag
+    const applyDragRange = (index) => {
+        if (index === drag.lastIndex) return;
+        drag.lastIndex = index;
+        const from = Math.min(drag.startIndex, index);
+        const to = Math.max(drag.startIndex, index);
+
+        state.selectedRows.clear();
+        drag.base.forEach(info => state.selectedRows.add(info));
+        state.view.slice(from, to + 1).forEach(item => {
+            drag.select ? state.selectedRows.add(item.componentInfo) : state.selectedRows.delete(item.componentInfo);
+        });
+
+        DOM.tableBody.querySelectorAll('tr').forEach(tr => {
+            tr.classList.toggle('row-glow', state.selectedRows.has(tr.dataset.componentInfo));
+        });
+        DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size > 0);
+    };
+
+    const updateDragFromPointer = () => {
+        const row = dragRow();
+        if (row) applyDragRange(parseInt(row.dataset.index, 10));
+    };
+
+    // Scroll the table while the pointer is held near its top or bottom edge
+    const autoScroll = () => {
+        const { rect, top } = dragGeometry();
+        const edge = 48;
+        let speed = 0;
+        if (drag.y < top + edge) speed = -Math.min(1, (top + edge - drag.y) / edge) * 20;
+        else if (drag.y > rect.bottom - edge) speed = Math.min(1, (drag.y - (rect.bottom - edge)) / edge) * 20;
+
+        if (speed) {
+            DOM.requestsTableContainer.scrollTop += speed;
+            updateDragFromPointer();
+        }
+        drag.frame = requestAnimationFrame(autoScroll);
+    };
+
+    const onDragMove = (event) => {
+        if (!(event.buttons & 1)) return endDrag(); // button released outside the window
+        drag.y = event.clientY;
+
+        if (!drag.active) {
+            // Only a drag once the pointer leaves the row it started on
+            const row = dragRow();
+            if (!row || parseInt(row.dataset.index, 10) === drag.startIndex) return;
+            drag.active = true;
+            window.getSelection().removeAllRanges();
+            document.body.style.userSelect = 'none'; // no text highlighting while dragging
+            drag.frame = requestAnimationFrame(autoScroll);
+        }
+        updateDragFromPointer();
+    };
+
+    function endDrag() {
+        document.removeEventListener('mousemove', onDragMove);
+        document.removeEventListener('mouseup', endDrag);
+        cancelAnimationFrame(drag.frame);
+        if (!drag.active) return;
+
+        drag.active = false;
+        document.body.style.userSelect = '';
+        selectionAnchor = drag.startInfo; // Shift+click can continue from here
+        // The browser still sends a click after the drag, which must not toggle a row
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+    }
+
     DOM.tableBody.addEventListener('mousedown', (event) => {
-        if (event.shiftKey) event.preventDefault();
+        // Stop Shift+click from highlighting the text between rows
+        if (event.shiftKey) {
+            event.preventDefault();
+            return;
+        }
+        // Start from the row itself, not its buttons or icons
+        if (event.button !== 0 || event.target.closest('img, a, button, input')) return;
+        const row = event.target.closest('tr');
+        if (!row) return;
+
+        drag.active = false;
+        drag.startIndex = parseInt(row.dataset.index, 10);
+        drag.startInfo = row.dataset.componentInfo;
+        drag.base = new Set(state.selectedRows);
+        drag.select = !drag.base.has(drag.startInfo); // like a click: the start row decides
+        drag.lastIndex = -1;
+        drag.y = event.clientY;
+        document.addEventListener('mousemove', onDragMove);
+        document.addEventListener('mouseup', endDrag);
     });
+
+    DOM.tableBody.addEventListener('click', (event) => {
+        if (!suppressClick) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+    }, true);
 
     DOM.tableBody.addEventListener('click', (event) => {
         const target = event.target;
