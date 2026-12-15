@@ -243,9 +243,13 @@ function initRenameSuggestions() {
         }
     });
 
-    // Reset however the popup was closed: a button, Enter, Escape or an outside click
+    // Focus the input however the popup was opened, and reset it however it was closed
     new MutationObserver(() => {
-        if (DOM.renameOverlay.classList.contains('show')) return;
+        if (DOM.renameOverlay.classList.contains('show')) {
+            // Wait a moment so the popup is visible enough to take focus
+            setTimeout(() => input.focus(), 50);
+            return;
+        }
         // Don't leave focus in the hidden popup, so Enter can open it again
         if (DOM.renameOverlay.contains(document.activeElement)) document.activeElement.blur();
         input.value = '';
@@ -294,8 +298,6 @@ function initEventListeners() {
 
         event.preventDefault();
         DOM.renameOverlay.classList.add('show');
-        // Wait a moment so the popup is visible enough to take focus
-        setTimeout(() => document.getElementById('drawableName-input').focus(), 50);
     });
     const debouncedFindCategory = debounce(findCategory, 300);
     DOM.searchInputCategory.addEventListener('input', debouncedFindCategory);
