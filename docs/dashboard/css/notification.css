@@ -7,7 +7,7 @@
 
 #copy-notification {
     background-color: var(--primary);
-    color: var(--text);
+    color: var(--text-dark);
     bottom: 10px;
     right: 10px;
     z-index: 1;
@@ -21,9 +21,6 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    #copy-notification {
-        color: var(--text-dark);
-    }
 
     #search-notification {
         color: var(--text-dark);

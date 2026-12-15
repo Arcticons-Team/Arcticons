@@ -26,8 +26,9 @@
     <link rel="stylesheet" href="/dashboard/css/buttons.css" />
     <link rel="stylesheet" href="/dashboard/css/image-preview.css" />
     <link rel="stylesheet" href="/dashboard/css/notification.css" />
+    <link rel="stylesheet" href="/dashboard/css/rename-suggestions.css" />
     <link rel="stylesheet" href="css/categories.css" />
-    <script src="/js/jquery-3.7.1.min.js"></script>
+    <script src="/js/jquery-4.1.0.min.js"></script>
     <script>
         $(function () {
             $("#footer").load("/html/footer.html");
@@ -171,8 +172,9 @@
                 <p>Enter a new drawable name</p>
                 <div class="search-container">
                     <input class=textinput id="drawableName-input" type="text" placeholder="drawableName"
-                        title="Change drawable name  to ..." />
+                        title="Change drawable name  to ..." autocomplete="off" />
                 </div>
+                <div id="drawable-suggestions" aria-label="Existing icons"></div>
                 <hr class="separator">
                 <div class="btn-row">
                     <button class="btn" id="rename-button"> Rename drawable </button>

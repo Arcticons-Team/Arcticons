@@ -1,0 +1,72 @@
+#drawable-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    max-height: 40vh;
+    overflow-y: auto;
+    margin-top: 8px;
+}
+
+#drawable-suggestions:empty {
+    display: none;
+}
+
+/* The ID keeps the site's general button styles from overriding the rows */
+#drawable-suggestions .drawable-suggestion {
+    display: flex;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 4px 8px;
+    border: 2px solid transparent;
+    border-radius: 12px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#drawable-suggestions .drawable-suggestion:hover {
+    background: var(--blue-10);
+}
+
+#drawable-suggestions .drawable-suggestion.selected {
+    background: var(--blue-20);
+    border-color: var(--blue-60);
+}
+
+/* Dark tile so the white icons stay visible on any background */
+#drawable-suggestions img {
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 5px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: var(--blue-80);
+}
+
+#drawable-suggestions span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.drawable-suggestions-message {
+    margin: 0;
+    text-align: center;
+}
+
+/* Keep the rename popup above the floating Copy and Download buttons */
+#renamer-overlay {
+    z-index: 1100;
+}

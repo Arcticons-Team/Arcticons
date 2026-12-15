@@ -180,7 +180,123 @@ function recomputeView() {
     };
 }
 
+// Suggest existing Arcticons drawables while typing a new drawable name
+function initRenameSuggestions() {
+    const input = document.getElementById('drawableName-input');
+    const list = document.getElementById('drawable-suggestions');
+    const iconBase = 'https://raw.githubusercontent.com/Arcticons-Team/Arcticons/refs/heads/main/icons/white/';
+    const maxResults = 12;
+    let active = -1; // highlighted suggestion, -1 for none
+
+    const options = () => list.querySelectorAll('.drawable-suggestion');
+
+    // Highlight a suggestion and put its name in the input. Wraps at both ends.
+    const select = (index) => {
+        const items = options();
+        active = (index + items.length) % items.length;
+        items.forEach((item, i) => item.classList.toggle('selected', i === active));
+        input.value = items[active].title;
+        items[active].scrollIntoView({ block: 'nearest' });
+    };
+
+    // Lower is better: exact, starts with, starts a word, contains
+    const rank = (name, query) => {
+        if (name === query) return 0;
+        if (name.startsWith(query)) return 1;
+        if (name.includes(`_${query}`)) return 2;
+        return name.includes(query) ? 3 : -1;
+    };
+
+    const createSuggestion = (name) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'drawable-suggestion';
+        button.title = name;
+        button.tabIndex = -1; // focus stays in the input
+
+        const img = document.createElement('img');
+        img.src = `${iconBase}${encodeURIComponent(name)}.svg`;
+        img.alt = '';
+        img.onerror = () => { img.style.visibility = 'hidden'; }; // keep the name selectable
+
+        const label = document.createElement('span');
+        label.textContent = name;
+
+        button.append(img, label);
+        button.addEventListener('click', () => {
+            select([...options()].indexOf(button));
+            input.focus();
+        });
+        return button;
+    };
+
+    input.addEventListener('keydown', (event) => {
+        const count = options().length;
+        if (['Tab', 'ArrowUp', 'ArrowDown'].includes(event.key) && count) {
+            event.preventDefault();
+            const up = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey);
+            if (active === -1) select(up ? count - 1 : 0);
+            else select(active + (up ? -1 : 1));
+        } else if (event.key === 'Enter' && input.value.trim()) {
+            event.preventDefault();
+            DOM.renameBtn.click();
+        }
+    });
+
+    // Reset however the popup was closed: a button, Enter, Escape or an outside click
+    new MutationObserver(() => {
+        if (DOM.renameOverlay.classList.contains('show')) return;
+        // Don't leave focus in the hidden popup, so Enter can open it again
+        if (DOM.renameOverlay.contains(document.activeElement)) document.activeElement.blur();
+        input.value = '';
+        list.replaceChildren();
+        active = -1;
+    }).observe(DOM.renameOverlay, { attributes: true, attributeFilter: ['class'] });
+
+    // Not debounced, so Tab never cycles through results for older text
+    input.addEventListener('input', () => {
+        active = -1;
+        const query = input.value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+        const showMessage = (text) => {
+            const message = document.createElement('p');
+            message.className = 'drawable-suggestions-message';
+            message.textContent = text;
+            list.replaceChildren(message);
+        };
+        if (query && !state.drawableSet.size) {
+            showMessage('Icon list not loaded');
+            return;
+        }
+        const matches = query
+            ? [...state.drawableSet]
+                .map(name => ({ name, score: rank(name, query) }))
+                .filter(match => match.score !== -1)
+                .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+                .slice(0, maxResults)
+            : [];
+        if (query && !matches.length) {
+            showMessage('No matching icons');
+            return;
+        }
+        list.replaceChildren(...matches.map(match => createSuggestion(match.name)));
+    });
+}
+
 function initEventListeners() {
+    initRenameSuggestions();
+
+    // Enter opens the rename popup while rows are selected
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.repeat || event.defaultPrevented) return;
+        if (!state.selectedRows.size || document.querySelector('.popup.show')) return;
+        // Leave Enter alone on inputs, buttons, links and menus
+        if (event.target.closest('input, textarea, select, button, a, summary, [tabindex], [popover]')) return;
+
+        event.preventDefault();
+        DOM.renameOverlay.classList.add('show');
+        // Wait a moment so the popup is visible enough to take focus
+        setTimeout(() => document.getElementById('drawableName-input').focus(), 50);
+    });
     const debouncedFindCategory = debounce(findCategory, 300);
     DOM.searchInputCategory.addEventListener('input', debouncedFindCategory);
 
@@ -219,6 +335,13 @@ function initEventListeners() {
 
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape" || e.key === "Esc") {
+            // With a popup or row menu open, Esc only closes that
+            if (!document.querySelector('.popup.show, #rowMenu:popover-open')) {
+                state.selectedRows.clear();
+                selectionAnchor = null;
+                DOM.tableBody.querySelectorAll('.row-glow').forEach(tr => tr.classList.remove('row-glow'));
+                DOM.floatingBtnContainer.classList.remove("active");
+            }
             if (DOM.regexPopup.classList.contains("show")) {
                 DOM.regexPopup.classList.remove("show");
             }
@@ -350,6 +473,15 @@ function initEventListeners() {
         DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size)
     });
 
+    // Row where a Shift+click range starts. Stored as componentInfo, not an index,
+    // so it still points at the same app after sorting or filtering.
+    let selectionAnchor = null;
+
+    // Stop Shift+click from highlighting the text between rows
+    DOM.tableBody.addEventListener('mousedown', (event) => {
+        if (event.shiftKey) event.preventDefault();
+    });
+
     DOM.tableBody.addEventListener('click', (event) => {
         const target = event.target;
         const row = target.closest('tr');
@@ -408,12 +540,27 @@ function initEventListeners() {
             return;
         }
         // Handle Row Selection (Needs to come last)
-        if (target.closest('tr')) {
-            const active = state.selectedRows.has(componentInfo);
-            active ? state.selectedRows.delete(componentInfo) : state.selectedRows.add(componentInfo);
-            row.classList.toggle('row-glow', !active);
-            DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size)
-            return;
-        }
+        // The clicked row decides whether we select or deselect
+        const select = !state.selectedRows.has(componentInfo);
+        const anchorIndex = event.shiftKey
+            ? state.view.findIndex(item => item.componentInfo === selectionAnchor)
+            : -1;
+
+        // No Shift, or no visible anchor: the range is just the clicked row
+        const from = anchorIndex === -1 ? index : Math.min(anchorIndex, index);
+        const to = anchorIndex === -1 ? index : Math.max(anchorIndex, index);
+
+        state.view.slice(from, to + 1).forEach(item => {
+            select ? state.selectedRows.add(item.componentInfo) : state.selectedRows.delete(item.componentInfo);
+        });
+
+        // Update the highlight on the rows already in the table
+        DOM.tableBody.querySelectorAll('tr').forEach(tr => {
+            const i = parseInt(tr.dataset.index, 10);
+            if (i >= from && i <= to) tr.classList.toggle('row-glow', select);
+        });
+
+        selectionAnchor = componentInfo;
+        DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size > 0);
     });
 }
