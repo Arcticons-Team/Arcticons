@@ -342,6 +342,13 @@ function initEventListeners() {
 
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape" || e.key === "Esc") {
+            // In the search box, Esc clears the query
+            if (document.activeElement === DOM.searchInput && DOM.searchInput.value
+                && !document.querySelector('.popup.show')) {
+                DOM.searchInput.value = '';
+                DOM.searchInput.dispatchEvent(new Event('input')); 
+                return;
+            }
             // With a popup or row menu open, Esc only closes that
             if (!document.querySelector('.popup.show, #rowMenu:popover-open')) {
                 state.selectedRows.clear();
