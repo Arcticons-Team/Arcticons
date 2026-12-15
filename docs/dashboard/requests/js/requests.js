@@ -227,6 +227,10 @@ function initRenameSuggestions() {
             select([...options()].indexOf(button));
             input.focus();
         });
+        button.addEventListener('dblclick', () => {
+            select([...options()].indexOf(button));
+            DOM.renameBtn.click();
+        });
         return button;
     };
 
