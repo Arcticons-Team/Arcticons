@@ -72,12 +72,17 @@ export function CopyAppfilter(index, rename) {
 
     // Multi-row mode
     if (index === null) {
-        copyText = getSelectedEntries()
-            .map(entry => {
-                const appfilterValue = getAppfilterValue(entry, rename, node.value);
-                return buildCopyText(entry, appfilterValue, state.copy.appfilterName);
-            })
-            .join('\n');
+        const entries = getSelectedEntries();
+
+        // Renamed apps all share one drawable, so they go under a single comment
+        copyText = rename
+            ? buildGroupedCopyText(entries, node.value)
+            : entries
+                .map(entry => {
+                    const appfilterValue = getAppfilterValue(entry, rename, node.value);
+                    return buildCopyText(entry, appfilterValue, state.copy.appfilterName);
+                })
+                .join('\n');
 
         clearSelected();
     }
@@ -128,6 +133,16 @@ function getAppfilterValue(entry, rename, replacement) {
     }
     return `<item component="ComponentInfo{${entry.componentInfo}}" drawable="${replacement}"/>`;
 }
+// One comment (the first app's name) followed by every item, with no blank lines
+function buildGroupedCopyText(entries, drawableName) {
+    const items = entries
+        .map(entry => getAppfilterValue(entry, true, drawableName))
+        .join('\n');
+    return state.copy.appfilterName && entries.length
+        ? `<!-- ${entries[0].appName} -->\n${items}\n`
+        : items;
+}
+
 function buildCopyText(entry, appfilterValue, mode) {
     return mode
         ? `<!-- ${entry.appName} -->\n${appfilterValue}\n`

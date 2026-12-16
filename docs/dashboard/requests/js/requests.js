@@ -180,7 +180,130 @@ function recomputeView() {
     };
 }
 
+// Suggest existing Arcticons drawables while typing a new drawable name
+function initRenameSuggestions() {
+    const input = document.getElementById('drawableName-input');
+    const list = document.getElementById('drawable-suggestions');
+    const iconBase = 'https://raw.githubusercontent.com/Arcticons-Team/Arcticons/refs/heads/main/icons/white/';
+    const maxResults = 12;
+    let active = -1; // highlighted suggestion, -1 for none
+
+    const options = () => list.querySelectorAll('.drawable-suggestion');
+
+    // Highlight a suggestion and put its name in the input. Wraps at both ends.
+    const select = (index) => {
+        const items = options();
+        active = (index + items.length) % items.length;
+        items.forEach((item, i) => item.classList.toggle('selected', i === active));
+        input.value = items[active].title;
+        items[active].scrollIntoView({ block: 'nearest' });
+    };
+
+    // Lower is better: exact, starts with, starts a word, contains
+    const rank = (name, query) => {
+        if (name === query) return 0;
+        if (name.startsWith(query)) return 1;
+        if (name.includes(`_${query}`)) return 2;
+        return name.includes(query) ? 3 : -1;
+    };
+
+    const createSuggestion = (name) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'drawable-suggestion';
+        button.title = name;
+        button.tabIndex = -1; // focus stays in the input
+
+        const img = document.createElement('img');
+        img.src = `${iconBase}${encodeURIComponent(name)}.svg`;
+        img.alt = '';
+        img.onerror = () => { img.style.visibility = 'hidden'; }; // keep the name selectable
+
+        const label = document.createElement('span');
+        label.textContent = name;
+
+        button.append(img, label);
+        button.addEventListener('click', () => {
+            select([...options()].indexOf(button));
+            input.focus();
+        });
+        // Double click does what Enter does
+        button.addEventListener('dblclick', () => {
+            select([...options()].indexOf(button));
+            DOM.renameBtn.click();
+        });
+        return button;
+    };
+
+    input.addEventListener('keydown', (event) => {
+        const count = options().length;
+        if (['Tab', 'ArrowUp', 'ArrowDown'].includes(event.key) && count) {
+            event.preventDefault();
+            const up = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey);
+            if (active === -1) select(up ? count - 1 : 0);
+            else select(active + (up ? -1 : 1));
+        } else if (event.key === 'Enter' && input.value.trim()) {
+            event.preventDefault();
+            DOM.renameBtn.click();
+        }
+    });
+
+    // Focus the input however the popup was opened, and reset it however it was closed
+    new MutationObserver(() => {
+        if (DOM.renameOverlay.classList.contains('show')) {
+            // Wait a moment so the popup is visible enough to take focus
+            setTimeout(() => input.focus(), 50);
+            return;
+        }
+        // Don't leave focus in the hidden popup, so Enter can open it again
+        if (DOM.renameOverlay.contains(document.activeElement)) document.activeElement.blur();
+        input.value = '';
+        list.replaceChildren();
+        active = -1;
+    }).observe(DOM.renameOverlay, { attributes: true, attributeFilter: ['class'] });
+
+    // Not debounced, so Tab never cycles through results for older text
+    input.addEventListener('input', () => {
+        active = -1;
+        const query = input.value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+        const showMessage = (text) => {
+            const message = document.createElement('p');
+            message.className = 'drawable-suggestions-message';
+            message.textContent = text;
+            list.replaceChildren(message);
+        };
+        if (query && !state.drawableSet.size) {
+            showMessage('Icon list not loaded');
+            return;
+        }
+        const matches = query
+            ? [...state.drawableSet]
+                .map(name => ({ name, score: rank(name, query) }))
+                .filter(match => match.score !== -1)
+                .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+                .slice(0, maxResults)
+            : [];
+        if (query && !matches.length) {
+            showMessage('No matching icons');
+            return;
+        }
+        list.replaceChildren(...matches.map(match => createSuggestion(match.name)));
+    });
+}
+
 function initEventListeners() {
+    initRenameSuggestions();
+
+    // Enter opens the rename popup while rows are selected
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.repeat || event.defaultPrevented) return;
+        if (!state.selectedRows.size || document.querySelector('.popup.show')) return;
+        // Leave Enter alone on inputs, buttons, links and menus
+        if (event.target.closest('input, textarea, select, button, a, summary, [tabindex], [popover]')) return;
+
+        event.preventDefault();
+        DOM.renameOverlay.classList.add('show');
+    });
     const debouncedFindCategory = debounce(findCategory, 300);
     DOM.searchInputCategory.addEventListener('input', debouncedFindCategory);
 
@@ -219,6 +342,20 @@ function initEventListeners() {
 
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape" || e.key === "Esc") {
+            // In the search box, Esc clears the query
+            if (document.activeElement === DOM.searchInput && DOM.searchInput.value
+                && !document.querySelector('.popup.show')) {
+                DOM.searchInput.value = '';
+                DOM.searchInput.dispatchEvent(new Event('input')); 
+                return;
+            }
+            // With a popup or row menu open, Esc only closes that
+            if (!document.querySelector('.popup.show, #rowMenu:popover-open')) {
+                state.selectedRows.clear();
+                selectionAnchor = null;
+                DOM.tableBody.querySelectorAll('.row-glow').forEach(tr => tr.classList.remove('row-glow'));
+                DOM.floatingBtnContainer.classList.remove("active");
+            }
             if (DOM.regexPopup.classList.contains("show")) {
                 DOM.regexPopup.classList.remove("show");
             }
@@ -350,6 +487,126 @@ function initEventListeners() {
         DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size)
     });
 
+    // Row where a Shift+click range starts. Stored as componentInfo, not an index,
+    // so it still points at the same app after sorting or filtering.
+    let selectionAnchor = null;
+
+    // Click and drag over rows to select them
+    const drag = { active: false, startIndex: -1, startInfo: null, base: null, select: true, lastIndex: -1, y: 0, frame: 0 };
+    let suppressClick = false;
+
+    const dragGeometry = () => {
+        const rect = DOM.requestsTableContainer.getBoundingClientRect();
+        const headerHeight = document.getElementById('requests-table-head')?.offsetHeight || 0;
+        return { rect, top: rect.top + headerHeight };
+    };
+
+    // The table row under the pointer. The pointer is kept inside the visible rows,
+    // so dragging above or below the table still reaches the first or last visible row.
+    const dragRow = () => {
+        const { rect, top } = dragGeometry();
+        const y = Math.min(Math.max(drag.y, top + 1), rect.bottom - 1);
+        const row = document.elementFromPoint(rect.left + rect.width / 2, y)?.closest('tr');
+        return row && DOM.tableBody.contains(row) ? row : null;
+    };
+
+    // Rows between the start row and this one, on top of what was selected before the drag
+    const applyDragRange = (index) => {
+        if (index === drag.lastIndex) return;
+        drag.lastIndex = index;
+        const from = Math.min(drag.startIndex, index);
+        const to = Math.max(drag.startIndex, index);
+
+        state.selectedRows.clear();
+        drag.base.forEach(info => state.selectedRows.add(info));
+        state.view.slice(from, to + 1).forEach(item => {
+            drag.select ? state.selectedRows.add(item.componentInfo) : state.selectedRows.delete(item.componentInfo);
+        });
+
+        DOM.tableBody.querySelectorAll('tr').forEach(tr => {
+            tr.classList.toggle('row-glow', state.selectedRows.has(tr.dataset.componentInfo));
+        });
+        DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size > 0);
+    };
+
+    const updateDragFromPointer = () => {
+        const row = dragRow();
+        if (row) applyDragRange(parseInt(row.dataset.index, 10));
+    };
+
+    // Scroll the table while the pointer is held near its top or bottom edge
+    const autoScroll = () => {
+        const { rect, top } = dragGeometry();
+        const edge = 48;
+        let speed = 0;
+        if (drag.y < top + edge) speed = -Math.min(1, (top + edge - drag.y) / edge) * 20;
+        else if (drag.y > rect.bottom - edge) speed = Math.min(1, (drag.y - (rect.bottom - edge)) / edge) * 20;
+
+        if (speed) {
+            DOM.requestsTableContainer.scrollTop += speed;
+            updateDragFromPointer();
+        }
+        drag.frame = requestAnimationFrame(autoScroll);
+    };
+
+    const onDragMove = (event) => {
+        if (!(event.buttons & 1)) return endDrag(); // button released outside the window
+        drag.y = event.clientY;
+
+        if (!drag.active) {
+            // Only a drag once the pointer leaves the row it started on
+            const row = dragRow();
+            if (!row || parseInt(row.dataset.index, 10) === drag.startIndex) return;
+            drag.active = true;
+            window.getSelection().removeAllRanges();
+            document.body.style.userSelect = 'none'; // no text highlighting while dragging
+            drag.frame = requestAnimationFrame(autoScroll);
+        }
+        updateDragFromPointer();
+    };
+
+    function endDrag() {
+        document.removeEventListener('mousemove', onDragMove);
+        document.removeEventListener('mouseup', endDrag);
+        cancelAnimationFrame(drag.frame);
+        if (!drag.active) return;
+
+        drag.active = false;
+        document.body.style.userSelect = '';
+        selectionAnchor = drag.startInfo; // Shift+click can continue from here
+        // The browser still sends a click after the drag, which must not toggle a row
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+    }
+
+    DOM.tableBody.addEventListener('mousedown', (event) => {
+        // Stop Shift+click from highlighting the text between rows
+        if (event.shiftKey) {
+            event.preventDefault();
+            return;
+        }
+        // Start from the row itself, not its buttons or icons
+        if (event.button !== 0 || event.target.closest('img, a, button, input')) return;
+        const row = event.target.closest('tr');
+        if (!row) return;
+
+        drag.active = false;
+        drag.startIndex = parseInt(row.dataset.index, 10);
+        drag.startInfo = row.dataset.componentInfo;
+        drag.base = new Set(state.selectedRows);
+        drag.select = !drag.base.has(drag.startInfo); // like a click: the start row decides
+        drag.lastIndex = -1;
+        drag.y = event.clientY;
+        document.addEventListener('mousemove', onDragMove);
+        document.addEventListener('mouseup', endDrag);
+    });
+
+    DOM.tableBody.addEventListener('click', (event) => {
+        if (!suppressClick) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+    }, true);
+
     DOM.tableBody.addEventListener('click', (event) => {
         const target = event.target;
         const row = target.closest('tr');
@@ -408,12 +665,27 @@ function initEventListeners() {
             return;
         }
         // Handle Row Selection (Needs to come last)
-        if (target.closest('tr')) {
-            const active = state.selectedRows.has(componentInfo);
-            active ? state.selectedRows.delete(componentInfo) : state.selectedRows.add(componentInfo);
-            row.classList.toggle('row-glow', !active);
-            DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size)
-            return;
-        }
+        // The clicked row decides whether we select or deselect
+        const select = !state.selectedRows.has(componentInfo);
+        const anchorIndex = event.shiftKey
+            ? state.view.findIndex(item => item.componentInfo === selectionAnchor)
+            : -1;
+
+        // No Shift, or no visible anchor: the range is just the clicked row
+        const from = anchorIndex === -1 ? index : Math.min(anchorIndex, index);
+        const to = anchorIndex === -1 ? index : Math.max(anchorIndex, index);
+
+        state.view.slice(from, to + 1).forEach(item => {
+            select ? state.selectedRows.add(item.componentInfo) : state.selectedRows.delete(item.componentInfo);
+        });
+
+        // Update the highlight on the rows already in the table
+        DOM.tableBody.querySelectorAll('tr').forEach(tr => {
+            const i = parseInt(tr.dataset.index, 10);
+            if (i >= from && i <= to) tr.classList.toggle('row-glow', select);
+        });
+
+        selectionAnchor = componentInfo;
+        DOM.floatingBtnContainer.classList.toggle("active", state.selectedRows.size > 0);
     });
 }
